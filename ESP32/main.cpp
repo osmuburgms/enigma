@@ -496,9 +496,6 @@ bool reconnectMqtt()
                 mqtt_port,
                 clientId.c_str());
 
-  String willPayload = "{\"esp\":" + String(ESP_ID) + ",\"connected\":false}";
-  client.setWill(mqtt_status_topic, willPayload.c_str(), true);
-
   bool ok = client.connect(clientId.c_str());
 
   if (ok)
