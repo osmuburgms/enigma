@@ -19,8 +19,7 @@ class App:
         # Inicializar estado mínimo antes de cualquier registro
         self.logic = None
         self.log_history = []
-        self.esp_last_seen = {esp_id: 0 for esp_id in range(1, 6)}
-        self.esp_status_timeout = 45
+        self.esp_connected = {esp_id: False for esp_id in range(1, 6)}
 
         self.mqtt = MQTTHandler(app_callback=self.on_mqtt_message)
         # Por defecto no iniciar el receptor serial: usar solo MQTT.
@@ -135,7 +134,7 @@ class App:
                         try:
                             esp_id = int(esp_id)
                             if 1 <= esp_id <= 5:
-                                self.esp_last_seen[esp_id] = 0
+                                self.esp_connected[esp_id] = False
                                 self.socketio.emit("esp_status", {"esp_status": self.get_esp_status()})
                         except (TypeError, ValueError):
                             pass
@@ -216,10 +215,9 @@ class App:
             self.mqtt.publish("guardian/system/log", f"Error inesperado: {str(e)}")
 
     def get_esp_status(self):
-        now = time.time()
         return {
-            str(esp_id): now - last_seen <= self.esp_status_timeout
-            for esp_id, last_seen in self.esp_last_seen.items()
+            str(esp_id): connected
+            for esp_id, connected in self.esp_connected.items()
         }
 
     def mark_esp_connected(self, esp_id):
@@ -228,7 +226,7 @@ class App:
         except (TypeError, ValueError):
             return
         if 1 <= esp_id <= 5:
-            self.esp_last_seen[esp_id] = time.time()
+            self.esp_connected[esp_id] = True
             self.socketio.emit("esp_status", {"esp_status": self.get_esp_status()})
 
     def start(self):

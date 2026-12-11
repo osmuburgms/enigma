@@ -64,6 +64,7 @@ PubSubClient client(espClient);
 IPAddress mqttServerIp(192, 168, 88, 2);
 const int mqtt_port = 1883;
 const char *mqtt_topic = "guardian/sensores/rfid";
+const char *mqtt_status_topic = "guardian/esp/status";
 
 unsigned long lastWifiAttempt = 0;
 unsigned long lastMqttAttempt = 0;
@@ -252,6 +253,14 @@ bool parseBrokerIp(const String &text, IPAddress &outIp)
   return true;
 }
 
+void publishEspStatus(bool connected)
+{
+  if (!client.connected()) return;
+  String payload = "{\"esp\":" + String(ESP_ID) + ",\"connected\":" + (connected ? "true" : "false") + "}";
+  bool ok = client.publish(mqtt_status_topic, payload.c_str(), true);
+  Serial.printf("MQTT status -> %s (%s)\n", payload.c_str(), ok ? "ok" : "fail");
+}
+
 void publishTelemetry(const String &payload)
 {
   Serial.println(payload);
@@ -300,6 +309,7 @@ void setBrokerIp(const IPAddress &newIp)
   mqttServerIp = newIp;
   saveBrokerIpToEEPROM(mqttServerIp);
   client.setServer(mqttServerIp, mqtt_port);
+  publishEspStatus(false);
   client.disconnect();
 
   if (loadBrokerIpFromEEPROM())
@@ -486,11 +496,15 @@ bool reconnectMqtt()
                 mqtt_port,
                 clientId.c_str());
 
+  String willPayload = "{\"esp\":" + String(ESP_ID) + ",\"connected\":false}";
+  client.setWill(mqtt_status_topic, 1, true, willPayload.c_str());
+
   bool ok = client.connect(clientId.c_str());
 
   if (ok)
   {
     Serial.println("MQTT: conectado al broker");
+    publishEspStatus(true);
   }
   else
   {
