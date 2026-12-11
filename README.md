@@ -89,10 +89,79 @@ sudo systemctl start mosquitto
 sudo systemctl enable mosquitto
 ```
 
+Después de instalar y habilitar Mosquitto, crea o modifica el archivo `/etc/mosquitto/conf.d/local.conf` con el siguiente contenido para permitir conexiones sin autenticación en el puerto 1883 (útil para entornos de prueba/locales):
+
+```bash
+sudo tee /etc/mosquitto/conf.d/local.conf > /dev/null <<'EOF'
+listener 1883
+allow_anonymous true
+EOF
+
+sudo systemctl restart mosquitto
+```
+
 Verifica la conexión:
+
 ```bash
 mosquitto_sub -h localhost -t "guardian/#" -v
 ```
+
+### Habilitar puerto serial (UART) en Raspberry Pi
+Para que la comunicación por serial funcione con la ESP32C6 debes habilitar el UART por hardware y desactivar la consola por serial (shell) que ocupa el puerto.
+
+Opción recomendada (interfaz gráfica de configuración):
+
+```bash
+sudo raspi-config
+```
+
+Dentro de `raspi-config`:
+- Ve a `Interfacing Options` → `Serial`.
+- Cuando pregunte "Would you like a login shell to be accessible over serial?" elige `No`.
+- Cuando pregunte "Would you like the serial port hardware to be enabled?" elige `Yes`.
+- Sal y reinicia cuando lo solicite.
+
+Alternativa (ediciones manuales):
+
+- Habilitar UART en `/boot/config.txt`:
+
+```bash
+sudo sed -i '/^enable_uart=/d' /boot/config.txt
+echo 'enable_uart=1' | sudo tee -a /boot/config.txt
+```
+
+- Eliminar el parámetro de consola serial en `/boot/cmdline.txt` (quita `console=serial0,115200` o `console=ttyAMA0,115200` si existe):
+
+```bash
+sudo sed -i 's/console=serial0,115200 //g' /boot/cmdline.txt || true
+sudo sed -i 's/console=ttyAMA0,115200 //g' /boot/cmdline.txt || true
+```
+
+- Deshabilitar getty serial si está habilitado:
+
+```bash
+sudo systemctl disable serial-getty@serial0.service || true
+sudo systemctl disable serial-getty@ttyAMA0.service || true
+```
+
+- Reinicia la Raspberry Pi:
+
+```bash
+sudo reboot
+```
+
+Después del reinicio, comprueba que el dispositivo existe:
+
+```bash
+ls -l /dev/serial0 /dev/ttyAMA0 /dev/ttyS0 /dev/ttyUSB*
+```
+
+Si necesitas permisos para acceder al puerto serial desde un usuario normal, añade tu usuario al grupo `dialout`:
+
+```bash
+sudo usermod -a -G dialout $USER
+```
+
 
 ---
 
@@ -345,7 +414,19 @@ sudo python3 serial_transmitter.py 192.168.1.100
 {
   "tag": "AB CD EF 12",
   "esp": 1,
-  "sensor": 1
+  "sensor": 1,
+  "card": true
+}
+```
+
+Cuando la tarjeta se retira del sensor, la ESP32 envía el mismo UID con `card: false` para liberar la celda:
+
+```json
+{
+  "tag": "AB CD EF 12",
+  "esp": 1,
+  "sensor": 1,
+  "card": false
 }
 ```
 
@@ -489,7 +570,7 @@ Ejemplo de estado:
   ],
   "clues": [
     "La persona con gato...",
-    "El inglés bebe cerveza..."
+    "El inglés bebe jugo..."
   ],
   "tags": {
     "AB CD EF 12": {"row": 0, "col": 1},

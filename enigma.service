@@ -6,10 +6,14 @@ After=network.target
 Type=simple
 User=pi400
 WorkingDirectory=/home/pi400/enigma
-ExecStart=/home/pi400/enigma/run.sh
+ExecStart=/home/pi400/enigma/run_backend.sh
 Restart=on-failure
 RestartSec=5
-Environment=PATH=/home/pi400/enigma/venv/bin:/usr/bin:/bin
+# Asegurar PATH y HOME para el servicio
+Environment=PATH=/home/pi400/enigma/.venv/bin:/usr/bin:/bin
+Environment=HOME=/home/pi400
+Environment=VIRTUAL_ENV=/home/pi400/enigma/.venv
+Environment=PYTHONPATH=/home/pi400/enigma/.venv/lib/python3.13/site-packages
 
 [Install]
 WantedBy=multi-user.target

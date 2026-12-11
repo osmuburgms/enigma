@@ -61,6 +61,7 @@ class MQTTHandler:
                 ("guardian/system/open", 0),         # Control remoto
                 ("guardian/game/reset", 0),          # Reiniciar juego
                 ("guardian/game/status", 0),         # Solicitar estado
+                ("guardian/esp/status", 1),             # Estado conectado/desconectado de ESP32
             ]
             
             for topic, qos in topics:

@@ -664,6 +664,30 @@ body.intro-active .panel-info .intro-dismiss:hover {
   animation: fadeOutSlideUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards 3.5s;
 }
 
+.house-name {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.esp-status-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.25);
+}
+
+.esp-status-dot.connected {
+  background: #22c55e;
+}
+
+.esp-status-dot.disconnected {
+  background: #ef4444;
+}
+
 @media (max-width: 1024px) {
   .main-grid {
     grid-template-columns: 1fr;

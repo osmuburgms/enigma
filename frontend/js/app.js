@@ -3,16 +3,19 @@ const state = {
   gameName: "Enigma del Einstein",
   gameObjective: "Encontrar al dueño del pez.",
   gameState: "Esperando conexión...",
+  specialResetActive: false,
   lastTag: {
     uid: "--",
     esp: "--",
     sensor: "--",
     attribute: "--",
     value: "--",
+    card: null,
   },
   board: {},
   clues: [],
   backendLogs: [],
+  esp_status: {},
 };
 
 const connectionStatus = document.getElementById("connectionStatus");
@@ -59,7 +62,7 @@ function updateGameInfo() {
     gameObjectiveEl.textContent = state.gameObjective;
   }
   if (gameStateEl) {
-    gameStateEl.textContent = state.gameState;
+    gameStateEl.textContent = state.specialResetActive ? "Reinicio bloqueado" : state.gameState;
   }
 }
 
@@ -211,8 +214,8 @@ const drinkImageMap = {
   coffee: "coffee.png",
   leche: "milk.png",
   milk: "milk.png",
-  cerveza: "beer.png",
-  beer: "beer.png",
+  jugo: "juice.png",
+  juice: "juice.png",
   agua: "water.png",
   water: "water.png",
 };
@@ -246,6 +249,11 @@ function formatImageFilename(value) {
 }
 
 function renderBoardCell(cell, row, value) {
+  if (!value) {
+    cell.innerHTML = "-";
+    return;
+  }
+
   const normalizedValue = normalizeText(value || "");
 
   if (row === "color") {
@@ -384,8 +392,11 @@ function applyGameStatus(status) {
       sensor: status.last_tag.sensor || "--",
       attribute: status.last_tag.attribute || "--",
       value: status.last_tag.value || "--",
+      card: status.last_tag.card ?? null,
     };
   }
+  state.specialResetActive = Boolean(status.special_reset_active);
+
   updateGameInfo();
   updateLastTag();
   renderBoard();
@@ -433,6 +444,10 @@ function applyGameStatus(status) {
       );
     }
   }
+
+  if (status.esp_status) {
+    updateEspStatus(status.esp_status);
+  }
 }
 
 function addBackendLog(log) {
@@ -467,6 +482,8 @@ function updateState(newState) {
   renderBackendLogs();
 }
 
+const espStatusDots = document.querySelectorAll(".esp-status-dot");
+
 socket.on("connect", () => {
   updateConnectionStatus(true);
   fetchGameStatus();
@@ -482,6 +499,10 @@ socket.on("game_state", (payload) => {
 
 socket.on("backend_log", (payload) => {
   addBackendLog(payload);
+});
+
+socket.on("esp_status", (payload) => {
+  updateEspStatus(payload && payload.esp_status ? payload.esp_status : {});
 });
 
 function hideIntroOverlay() {
@@ -505,4 +526,15 @@ window.addEventListener("load", () => {
   }
   updateState(state);
   fetchGameStatus();
+  updateEspStatus(state.esp_status);
 });
+function updateEspStatus(status) {
+  state.esp_status = status || {};
+  espStatusDots.forEach((dot) => {
+    const espId = dot.dataset.esp;
+    const connected = Boolean(state.esp_status[espId]);
+    dot.classList.toggle("connected", connected);
+    dot.classList.toggle("disconnected", !connected);
+    dot.setAttribute("aria-label", `ESP32 Casa ${espId} ${connected ? "conectada" : "desconectada"}`);
+  });
+}

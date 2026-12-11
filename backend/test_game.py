@@ -60,8 +60,8 @@ class TestClient:
             print(f"✗ Error conectando: {e}")
             return False
 
-    def place_rfid(self, row, col, uid):
-        """Simula la detección de un RFID"""
+    def place_rfid(self, row, col, uid, card=True):
+        """Simula la detección o retiro de un RFID"""
         if not self.connected:
             print("✗ No conectado a MQTT")
             return
@@ -69,10 +69,12 @@ class TestClient:
         payload = {
             "tag": uid,
             "esp": col,
-            "sensor": row
+            "sensor": row,
+            "card": card
         }
 
-        print(f"→ Colocando tarjeta {uid} en posición ({row}, {col})")
+        action = "colocando" if card else "retirando"
+        print(f"→ {action.capitalize()} tarjeta {uid} en posición ({row}, {col})")
         self.client.publish("guardian/sensores/rfid", json.dumps(payload))
         time.sleep(0.5)
 
@@ -105,13 +107,15 @@ def show_usage():
 Uso: python test_game.py <comando> [argumentos]
 
 Comandos:
-  place <fila> <col> <uid>  - Colocar tarjeta en posición
+  place <fila> <col> <uid>   - Colocar tarjeta en posición
+  remove <fila> <col> <uid>  - Retirar tarjeta de una posición
   status                     - Obtener estado del juego
   reset                      - Reiniciar el juego
   test                       - Ejecutar prueba automática
 
 Ejemplos:
   python test_game.py place 1 1 "73 77 06 05"
+  python test_game.py remove 1 1 "73 77 06 05"
   python test_game.py status
   python test_game.py reset
   python test_game.py test
@@ -162,8 +166,13 @@ def run_test_suite(client):
     client.place_rfid(2, 2, uids["color"][0])  # Mover color[0] de (1,3) a (2,2)
     time.sleep(1)
 
-    # Test 5: Reiniciar
-    print("\n[TEST 5] Reiniciando juego...")
+    # Test 5: Retirar un tag de una posición
+    print("\n[TEST 5] Retirando tarjeta de una posición existente...")
+    client.place_rfid(1, 1, uids["color"][0], card=False)
+    time.sleep(1)
+
+    # Test 6: Reiniciar
+    print("\n[TEST 6] Reiniciando juego...")
     client.reset_game()
     time.sleep(1)
 
@@ -184,7 +193,13 @@ if __name__ == "__main__":
             row = int(sys.argv[2])
             col = int(sys.argv[3])
             uid = sys.argv[4]
-            client.place_rfid(row, col, uid)
+            client.place_rfid(row, col, uid, card=True)
+            time.sleep(2)
+        elif sys.argv[1] == "remove" and len(sys.argv) == 5:
+            row = int(sys.argv[2])
+            col = int(sys.argv[3])
+            uid = sys.argv[4]
+            client.place_rfid(row, col, uid, card=False)
             time.sleep(2)
         elif sys.argv[1] == "status":
             client.request_status()
