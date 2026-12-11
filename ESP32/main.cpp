@@ -64,13 +64,11 @@ PubSubClient client(espClient);
 IPAddress mqttServerIp(192, 168, 88, 2);
 const int mqtt_port = 1883;
 const char *mqtt_topic = "guardian/sensores/rfid";
-const char *esp_status_topic = "guardian/esp/status";
 
 unsigned long lastWifiAttempt = 0;
 unsigned long lastMqttAttempt = 0;
-unsigned long lastEspStatusPublish = 0;
 String serial0Buffer;
-void publishEspStatus(bool connected);
+void publishCardState(uint8_t sensorId, const String &tag, bool cardState);
 
 //=====================================================
 // OBJETOS RFID
@@ -488,18 +486,11 @@ bool reconnectMqtt()
                 mqtt_port,
                 clientId.c_str());
 
-  String willPayload = "{\"esp\":" + String(ESP_ID) + ",\"connected\":false}";
-  bool ok = client.connect(
-      clientId.c_str(),
-      esp_status_topic,
-      1,
-      true,
-      willPayload.c_str());
+  bool ok = client.connect(clientId.c_str());
 
   if (ok)
   {
     Serial.println("MQTT: conectado al broker");
-    publishEspStatus(true);
   }
   else
   {
@@ -509,19 +500,245 @@ bool reconnectMqtt()
   return ok;
 }
 
-void publishEspStatus(bool connected)
-{
-  if (!client.connected())
-  {
+//=====================================================
+// MODALIDAD AP — portal cautivo
+//=====================================================
+
+String htmlEscape(const String &s) {
+  String out = s;
+  out.replace("&", "&amp;");
+  out.replace("\"", "&quot;");
+  out.replace("<", "&lt;");
+  out.replace(">", "&gt;");
+  return out;
+}
+
+void handleRoot() {
+  String brokerValue = mqttServerIp.toString();
+
+  if (apOnlyBroker) {
+    String html = String("") +
+      "<!DOCTYPE html><html><head>"
+      "<meta charset='utf-8'>"
+      "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+      "<title>ESP32 - Config Broker MQTT</title>"
+      "<style>"
+      "body{font-family:Arial,sans-serif;background:#0A0E1A;margin:0;padding:20px}"
+      ".card{max-width:440px;margin:auto;background:#121829;border-radius:16px;"
+      "padding:24px;box-shadow:0 6px 24px rgba(0,0,0,.4)}"
+      "h1{color:#E8EEFF;font-size:21px;margin:0 0 4px}"
+      "p.sub{color:#8899BB;font-size:13px;margin:0 0 16px}"
+      "label{color:#8899BB;font-size:12px;display:block;margin-top:10px}"
+      "input{width:100%;margin:6px 0 14px;padding:12px;border:1px solid #2A3450;"
+      "background:#1A2235;color:#E8EEFF;border-radius:10px;font-size:15px;"
+      "box-sizing:border-box;outline:none}"
+      "input:focus{border-color:#3949AB}"
+      "button{width:100%;margin-top:8px;padding:14px;background:#1A237E;color:#fff;"
+      "border:none;border-radius:10px;font-size:16px;font-weight:bold;cursor:pointer}"
+      "button:active{background:#3949AB}"
+      ".warn{color:#FFB74D;font-size:13px;margin-top:10px}"
+      "</style></head><body><div class='card'>"
+      "<h1>ESP32 — Configurar Broker</h1>"
+      "<p class='sub'>No se pudo conectar al broker MQTT actual (" + brokerValue + ").</p>"
+      "<p class='sub'>Escribe la nueva IP del broker y pulsa Guardar.</p>"
+      "<label>IP del broker MQTT:</label>"
+      "<form action='/save' method='GET'>"
+      "<input type='text' id='broker' name='broker' placeholder='192.168.1.100' value='" + brokerValue + "' required>"
+      "<button type='submit'>Guardar y reiniciar</button>"
+      "</form>"
+      "<p class='warn'>Nota: las credenciales WiFi ya estan guardadas y no se modifican aqui.</p>"
+      "</div></body></html>";
+
+    server.send(200, "text/html", html);
     return;
   }
 
+  int n = WiFi.scanNetworks();
+
+  String options = "";
+  for (int i = 0; i < n; i++) {
+    String ssidScan = WiFi.SSID(i);
+    if (ssidScan.length() == 0) continue;
+    int rssi = WiFi.RSSI(i);
+    options += "<div class='net' onclick=\"setSsid('" +
+               htmlEscape(ssidScan) + "')\">" +
+               htmlEscape(ssidScan) +
+               " <span class='rssi'>(" + String(rssi) + " dBm)</span></div>";
+  }
+  WiFi.scanDelete();
+  if (n <= 0) options = "<p class='muted'>No se detectaron redes WiFi</p>";
+
+  String html = String("") +
+    "<!DOCTYPE html><html><head>"
+    "<meta charset='utf-8'>"
+    "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+    "<title>ESP32 - Config WiFi + MQTT</title>"
+    "<style>"
+    "body{font-family:Arial,sans-serif;background:#0A0E1A;margin:0;padding:20px}"
+    ".card{max-width:440px;margin:auto;background:#121829;border-radius:16px;"
+    "padding:24px;box-shadow:0 6px 24px rgba(0,0,0,.4)}"
+    "h1{color:#E8EEFF;font-size:21px;margin:0 0 4px}"
+    "p.sub{color:#8899BB;font-size:13px;margin:0 0 16px}"
+    "label{color:#8899BB;font-size:12px;display:block;margin-top:10px}"
+    "input{width:100%;margin:6px 0 14px;padding:12px;border:1px solid #2A3450;}"
+    "background:#1A2235;color:#E8EEFF;border-radius:10px;font-size:15px;"
+    "box-sizing:border-box;outline:none}"
+    "input:focus{border-color:#3949AB}"
+    ".net{padding:10px 12px;margin:5px 0;background:#1A2235;border:1px solid #2A3450;"
+    "border-radius:10px;color:#E8EEFF;font-size:14px;cursor:pointer}"
+    ".net:hover{border-color:#3949AB}"
+    ".rssi{color:#8899BB;font-size:11px;float:right}"
+    ".muted{color:#8899BB;font-size:13px}"
+    "button{width:100%;margin-top:8px;padding:14px;background:#1A237E;color:#fff;"
+    "border:none;border-radius:10px;font-size:16px;font-weight:bold;cursor:pointer}"
+    "button:active{background:#3949AB}"
+    "</style></head><body><div class='card'>"
+    "<h1>ESP32 — Configuracion</h1>"
+    "<p class='sub'>Selecciona la red WiFi, escribe la contraseña y la IP del broker MQTT.</p>"
+    "<label>Redes detectadas:</label>" + options +
+    "<form action='/save' method='GET'>"
+    "<label>Nombre de la red (SSID):</label>"
+    "<input type='text' id='ssid' name='ssid' placeholder='MiRedWiFi' required>"
+    "<label>Contraseña WiFi:</label>"
+    "<input type='password' id='pass' name='pass' placeholder='Contraseña'>"
+    "<label>IP del broker MQTT:</label>"
+    "<input type='text' id='broker' name='broker' placeholder='192.168.1.100' value='" + brokerValue + "'>"
+    "<button type='submit'>Guardar y reiniciar</button>"
+    "</form></div>"
+    "<script>function setSsid(s){document.getElementById('ssid').value=s;}</script>"
+    "</body></html>";
+
+  server.send(200, "text/html", html);
+}
+
+void handleSave() {
+  if (apOnlyBroker) {
+    String newBroker = server.arg("broker");
+    newBroker.trim();
+    if (newBroker.length() == 0) {
+      server.send(400, "text/plain", "Falta la IP del broker");
+      return;
+    }
+
+    IPAddress newIp;
+    if (!newIp.fromString(newBroker)) {
+      server.send(400, "text/plain", "IP invalida");
+      return;
+    }
+
+    setBrokerIp(newIp);
+
+    String html = String("") +
+      "<!DOCTYPE html><html><head>"
+      "<meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+      "<title>Guardado</title>"
+      "<style>body{font-family:Arial;background:#0A0E1A;padding:20px}"
+      ".card{max-width:400px;margin:auto;background:#121829;color:#E8EEFF;"
+      "border-radius:16px;padding:24px;text-align:center}"
+      "h1{color:#69F0AE;font-size:20px}</style></head><body>"
+      "<div class='card'><h1>Broker guardado</h1>"
+      "<p>IP del broker MQTT: <b>" + htmlEscape(newBroker) + "</b></p>"
+      "<p>Reiniciando el dispositivo...</p></div></body></html>";
+
+    server.send(200, "text/html", html);
+    EEPROM.end();
+    delay(1500);
+    ESP.restart();
+    return;
+  }
+
+  if (!server.hasArg("ssid")) {
+    server.send(400, "text/plain", "Falta el SSID");
+    return;
+  }
+
+  String newSsid = server.arg("ssid");
+  String newPass = server.arg("pass");
+  String newBroker = server.arg("broker");
+  newSsid.trim();
+  newBroker.trim();
+
+  if (newSsid.length() == 0) {
+    server.send(400, "text/plain", "SSID vacio");
+    return;
+  }
+
+  saveCredential(newSsid, newPass);
+
+  IPAddress newIp;
+  if (newIp.fromString(newBroker)) {
+    setBrokerIp(newIp);
+  }
+
+  printStoredCredentials();
+
+  String html = String("") +
+    "<!DOCTYPE html><html><head>"
+    "<meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+    "<title>Guardado</title>"
+    "<style>body{font-family:Arial;background:#0A0E1A;padding:20px}"
+    ".card{max-width:400px;margin:auto;background:#121829;color:#E8EEFF;"
+    "border-radius:16px;padding:24px;text-align:center}"
+    "h1{color:#69F0AE;font-size:20px}</style></head><body>"
+    "<div class='card'><h1>Configuracion guardada</h1>"
+    "<p>Red: <b>" + htmlEscape(newSsid) + "</b></p>"
+    "<p>Broker MQTT: <b>" + htmlEscape(newBroker) + "</b></p>"
+    "<p>Reiniciando el dispositivo...</p></div></body></html>";
+
+  server.send(200, "text/html", html);
+  EEPROM.end();
+  delay(1500);
+  ESP.restart();
+}
+
+void handleNotFound() {
+  server.send(404, "text/plain", "Not found");
+}
+
+void startAPMode(bool onlyBroker = false) {
+  apMode = true;
+  apOnlyBroker = onlyBroker;
+
+  String apSsid = String(AP_SSID_BASE) + String(ESP_ID);
+
+  WiFi.mode(onlyBroker ? WIFI_AP_STA : WIFI_AP);
+#ifdef AP_PASSWORD
+  WiFi.softAP(apSsid.c_str(), AP_PASSWORD);
+#else
+  WiFi.softAP(apSsid.c_str());
+#endif
+
+  server.on("/", handleRoot);
+  server.on("/save", handleSave);
+  server.onNotFound(handleNotFound);
+  server.begin();
+
+  Serial.println("\n==============================================");
+  Serial.println(" MODO AP — Portal de configuracion");
+  Serial.print("   Red: ");     Serial.println(apSsid);
+  Serial.print("   IP:  http://");
+  Serial.println(WiFi.softAPIP());
+  Serial.println("==============================================\n");
+}
+
+//=====================================================
+// PUBLICACION
+//=====================================================
+
+void publishCardState(uint8_t sensorId,
+                      const String &tag,
+                      bool cardState)
+{
   String payload = "{";
+
+  payload += "\"tag\": \"" + tag + "\",";
   payload += "\"esp\": " + String(ESP_ID) + ",";
-  payload += "\"connected\": " + String(connected ? "true" : "false");
+  payload += "\"sensor\": " + String(sensorId + 1) + ",";
+  payload += "\"card\": ";
+  payload += (cardState ? "true" : "false");
   payload += "}";
 
-  client.publish(esp_status_topic, payload.c_str(), true);
+  publishTelemetry(payload);
 }
 
 //=====================================================
@@ -754,8 +971,6 @@ void loop()
       digitalWrite(LED_PIN, ledState);
     }
 
-    // Si es modo solo-broker, intentar conectar al broker cada 5 s.
-    // Si logra conectarse, salir del portal cautivo y continuar normalmente.
     if (apOnlyBroker && WiFi.status() == WL_CONNECTED) {
       static unsigned long lastMqttTry = 0;
       if (now - lastMqttTry >= 5000) {
@@ -817,13 +1032,6 @@ void loop()
   }
 
   client.loop();
-
-  unsigned long nowStatus = millis();
-  if (nowStatus - lastEspStatusPublish >= 30000)
-  {
-    lastEspStatusPublish = nowStatus;
-    publishEspStatus(true);
-  }
 
   pollSerialCommands(serial0Buffer);
 
