@@ -19,7 +19,7 @@
 [DB] Tarjeta registrada: B3 C8 56 06 -> comida: Té
 [DB] Tarjeta registrada: 43 60 5A 06 -> comida: Café
 [DB] Tarjeta registrada: 13 78 D8 04 -> comida: Leche
-[DB] Tarjeta registrada: E3 E9 69 06 -> comida: Cerveza
+[DB] Tarjeta registrada: E3 E9 69 06 -> comida: Jugo
 [DB] Tarjeta registrada: 03 9D 82 04 -> comida: Agua
 
 [DB] Tarjeta registrada: F3 F1 15 05 -> dulces: chocolate

@@ -8,7 +8,11 @@ except ImportError:
     serial = None
     SerialException = Exception
 
-DEFAULT_SERIAL_PORT = "/dev/serial0"
+# Puerto UART bidireccional para:
+# 1. Transmitir IP del broker MQTT a dispositivos
+# 2. Recibir datos de sensores/dispositivos
+# /dev/ttyS0 -> TX:14, RX:15 (UART0 - principal, bidireccional)
+DEFAULT_SERIAL_PORT = "/dev/ttyS0"
 DEFAULT_BAUDRATE = 115200
 DEFAULT_TIMEOUT = 2
 
@@ -51,7 +55,7 @@ class SerialIPTransmitter:
         if not broker_ip:
             return False, "No se pudo determinar la IP local de la Raspberry Pi." 
 
-        message = f"MQTT:{broker_ip}\n"
+        message = f"{broker_ip}\n"
 
         try:
             ser = self._open_serial()

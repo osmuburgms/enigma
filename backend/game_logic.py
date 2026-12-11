@@ -43,8 +43,10 @@ class GameLogic:
             "esp": None,
             "sensor": None,
             "attribute": "--",
-            "value": "--"
+            "value": "--",
+            "card": None
         }
+        self.special_reset_active = False
         self._initialize_game()
 
     def _emit_frontend_event(self, event_name, payload):
@@ -65,35 +67,35 @@ class GameLogic:
         
         # Registrar tarjetas RFID con sus atributos
         # COLORES (5 tarjetas)
-        self.db.register_rfid("73 77 06 05", AttributeType.COLOR, "Rojo")
+        self.db.register_rfid("1C 49 08 49", AttributeType.COLOR, "Rojo")
         self.db.register_rfid("73 73 11 05", AttributeType.COLOR, "Azul")
         self.db.register_rfid("93 5D E7 05", AttributeType.COLOR, "Verde")
         self.db.register_rfid("E3 77 D8 04", AttributeType.COLOR, "Amarillo")
         self.db.register_rfid("A3 46 8D 04", AttributeType.COLOR, "Blanco")
         
         # NACIONALIDADES (5 tarjetas)
-        self.db.register_rfid("33 07 18 05", AttributeType.NATIONALITY, "Inglés")
+        self.db.register_rfid("4C 50 0B 49", AttributeType.NATIONALITY, "Inglés")
         self.db.register_rfid("B3 93 8B 04", AttributeType.NATIONALITY, "Sueco")
         self.db.register_rfid("13 42 5A 06", AttributeType.NATIONALITY, "Danés")
         self.db.register_rfid("D3 7C E8 05", AttributeType.NATIONALITY, "Noruego")
         self.db.register_rfid("F3 73 72 06", AttributeType.NATIONALITY, "Alemán")
         
         # MASCOTAS (5 tarjetas)
-        self.db.register_rfid("A3 A6 D0 04", AttributeType.PET, "Perro")
+        self.db.register_rfid("1C B8 24 4A", AttributeType.PET, "Perro")
         self.db.register_rfid("A3 A8 9A 04", AttributeType.PET, "Gato")
         self.db.register_rfid("B3 D2 33 06", AttributeType.PET, "Pájaro")
         self.db.register_rfid("F3 4C 5A 06", AttributeType.PET, "Pez")
         self.db.register_rfid("03 B6 56 06", AttributeType.PET, "Caballo")
         
         # COMIDAS (5 tarjetas)
-        self.db.register_rfid("B3 C8 56 06", AttributeType.FOOD, "Té")
+        self.db.register_rfid("1C 4A 27 4A", AttributeType.FOOD, "Té")
         self.db.register_rfid("43 60 5A 06", AttributeType.FOOD, "Café")
         self.db.register_rfid("13 78 D8 04", AttributeType.FOOD, "Leche")
-        self.db.register_rfid("E3 E9 69 06", AttributeType.FOOD, "Cerveza")
+        self.db.register_rfid("E3 E9 69 06", AttributeType.FOOD, "Jugo")
         self.db.register_rfid("03 9D 82 04", AttributeType.FOOD, "Agua")
         
         # DULCES (5 tarjetas)
-        self.db.register_rfid("F3 F1 15 05", AttributeType.DULCES, "chocolate")
+        self.db.register_rfid("DC 2D 1B 49", AttributeType.DULCES, "chocolate")
         self.db.register_rfid("D3 22 E5 05", AttributeType.DULCES, "galletas")
         self.db.register_rfid("63 7C 1F 05", AttributeType.DULCES, "paleta")
         self.db.register_rfid("93 2D 94 04", AttributeType.DULCES, "caramelos")
@@ -148,14 +150,26 @@ class GameLogic:
                 rule_data["attr"],
                 rule_data["value"],
                 rule_data["adjacent_attr"],
-                rule_data["adjacent_value"]
+                rule_data["adjacent_value"],
+                rule_data.get("direction")
             )
         if rule_type == "center":
             return self._center_house_rule(rule_data["attr"], rule_data["value"])
         if rule_type == "first":
             return self._first_house_rule(rule_data["attr"], rule_data["value"])
+        if rule_type == "last":
+            return self._last_house_rule(rule_data["attr"], rule_data["value"])
+        if rule_type == "between":
+            return self._between_rule(
+                rule_data["attr"],
+                rule_data["value"],
+                rule_data["left_value"],
+                rule_data["right_value"]
+            )
         if rule_type == "left_right":
             return self._left_right_rule(rule_data["left_value"], rule_data["right_value"])
+        if rule_type == "compound":
+            return self._compound_rule(rule_data["rules"])
         return lambda board: None
 
     def _initialize_clues_from_scenario(self, scenario):
@@ -179,7 +193,7 @@ class GameLogic:
             return False if mismatch_found else None
         return rule
 
-    def _adjacent_rule(self, attr_type, attr_value, adjacent_attr_type, adjacent_attr_value):
+    def _adjacent_rule(self, attr_type, attr_value, adjacent_attr_type, adjacent_attr_value, direction=None):
         def rule(board):
             row_a = self._row_for_type(attr_type)
             row_b = self._row_for_type(adjacent_attr_type)
@@ -188,14 +202,33 @@ class GameLogic:
                 item = board.get((row_a, col))
                 if item and item["attribute"]["value"] == attr_value:
                     item_found = True
-                    for adj in [col - 1, col + 1]:
+                    matched_neighbor = False
+                    neighbor_info = False
+                    neighbors = []
+                    # The direction indicates that the attribute (attr_value)
+                    # is to the left/right of the adjacent attribute.
+                    # So when direction == 'left', the adjacent attribute
+                    # must be to the right (col + 1) of the current item.
+                    if direction == "left":
+                        neighbors = [col + 1]
+                    elif direction == "right":
+                        neighbors = [col - 1]
+                    else:
+                        neighbors = [col - 1, col + 1]
+                    for adj in neighbors:
                         if 1 <= adj <= 5:
                             neighbor = board.get((row_b, adj))
                             if neighbor:
+                                neighbor_info = True
                                 if neighbor["attribute"]["value"] == adjacent_attr_value:
-                                    return True
-                                return False
-            return None if not item_found else None
+                                    matched_neighbor = True
+                                    break
+                    if neighbor_info:
+                        return matched_neighbor
+            # If we never found the attribute anywhere, return None (unknown).
+            # If the attribute exists but no neighbor cells are populated yet,
+            # it's also unknown (return None).
+            return None
         return rule
 
     def _center_house_rule(self, attr_type, attr_value):
@@ -227,12 +260,53 @@ class GameLogic:
             return False if info_found else None
         return rule
 
+    def _last_house_rule(self, attr_type, attr_value):
+        def rule(board):
+            last = board.get((self._row_for_type(attr_type), 5))
+            if not last:
+                return None
+            return last["attribute"]["value"] == attr_value
+        return rule
+
+    def _between_rule(self, attr_type, value, left_value, right_value):
+        def rule(board):
+            row = self._row_for_type(attr_type)
+            value_col = None
+            left_col = None
+            right_col = None
+            for col in range(1, 6):
+                item = board.get((row, col))
+                if item:
+                    if item["attribute"]["value"] == value:
+                        value_col = col
+                    if item["attribute"]["value"] == left_value:
+                        left_col = col
+                    if item["attribute"]["value"] == right_value:
+                        right_col = col
+            if value_col is None or left_col is None or right_col is None:
+                return None
+            return left_col < value_col < right_col
+        return rule
+
+    def _compound_rule(self, rules_data):
+        subrules = [self._build_rule(subrule) for subrule in rules_data]
+        def rule(board):
+            any_none = False
+            for subrule in subrules:
+                result = subrule(board)
+                if result is False:
+                    return False
+                if result is None:
+                    any_none = True
+            return None if any_none else True
+        return rule
+
     def _generate_random_solution(self):
         """Genera una asignación aleatoria de atributos por casa."""
         colors = ["Rojo", "Azul", "Verde", "Amarillo", "Blanco"]
         nationalities = ["Inglés", "Sueco", "Danés", "Noruego", "Alemán"]
         pets = ["Perro", "Gato", "Pájaro", "Pez", "Caballo"]
-        foods = ["Té", "Café", "Leche", "Cerveza", "Agua"]
+        foods = ["Té", "Café", "Leche", "Jugo", "Agua"]
         candies = ["chocolate", "galletas", "paleta", "caramelos", "malvaviscos"]
         random.shuffle(colors)
         random.shuffle(nationalities)
@@ -412,26 +486,30 @@ class GameLogic:
             Clue(9, f"El {first_nationality.lower()} vive en la primera casa", first_house_rule("nacionalidad", first_nationality)),
             Clue(10, f"El hombre que come {sweet_next_to_cat} vive al lado del que tiene un gato", adjacent_rule("dulces", sweet_next_to_cat, "mascota", "Gato")),
             Clue(11, f"El hombre que tiene un {pet_next_to_dunhill.lower()} vive al lado del que come galletas", adjacent_rule("mascota", pet_next_to_dunhill, "dulces", "galletas")),
-            Clue(12, f"El hombre que come chocolate bebe cerveza", same_column_rule("dulces", "chocolate", "comida", "Cerveza")),
+            Clue(12, f"El hombre que come chocolate bebe jugo", same_column_rule("dulces", "chocolate", "comida", "Jugo")),
             Clue(13, f"El {nationality_at_blue_neighbor.lower()} vive al lado de la casa azul", adjacent_rule("nacionalidad", nationality_at_blue_neighbor, "color", "Azul")),
             Clue(14, f"El {self.solution[german_col]['nacionalidad'].lower()} come {self.solution[german_col]['dulces']}", same_column_rule("nacionalidad", self.solution[german_col]["nacionalidad"], "dulces", self.solution[german_col]["dulces"])),
             Clue(15, f"El hombre que come {sweet_next_to_water} vive al lado del que bebe agua", adjacent_rule("dulces", sweet_next_to_water, "comida", "Agua")),
         ]
     
-    def process_rfid(self, uid, esp_id, sensor_id):
+    def process_rfid(self, uid, esp_id, sensor_id, card=None):
         """Procesa un tag RFID detectado
-        
+
         Si el tag ya está en otra posición, lo mueve automáticamente.
-        
-        Args:
-            uid: UID del tag
-            esp_id: ID de la ESP que detector (1-5, columna)
-            sensor_id: ID del sensor en la ESP (1-5, fila)
-            
-        Returns:
-            dict: resultado del procesamiento
+        Si `card` es False, libera la celda del tablero.
+        El UID especial activa un modo de reinicio bloqueado.
         """
-        self._log(f"[LOGIC] Procesando RFID - UID: {uid}, ESP: {esp_id}, Sensor: {sensor_id}")
+        # Normalizar tipos de datos recibidos
+        if isinstance(esp_id, str) and esp_id.isdigit():
+            esp_id = int(esp_id)
+        if isinstance(sensor_id, str) and sensor_id.isdigit():
+            sensor_id = int(sensor_id)
+        if isinstance(card, str):
+            card = card.lower() in ("true", "1", "yes", "on")
+        elif isinstance(card, int):
+            card = bool(card)
+
+        self._log(f"[LOGIC] Procesando RFID - UID: {uid}, ESP: {esp_id}, Sensor: {sensor_id}, card={card}")
 
         tag_info = self.db.rfid_tags.get(uid)
         self.last_tag = {
@@ -439,30 +517,97 @@ class GameLogic:
             "esp": esp_id,
             "sensor": sensor_id,
             "attribute": tag_info["type"] if tag_info else "--",
-            "value": tag_info["value"] if tag_info else "--"
+            "value": tag_info["value"] if tag_info else "--",
+            "card": card
         }
-        
+
         # Validar IDs
-        if not (1 <= esp_id <= 5 and 1 <= sensor_id <= 5):
+        if not (isinstance(esp_id, int) and isinstance(sensor_id, int) and 1 <= esp_id <= 5 and 1 <= sensor_id <= 5):
             msg = f"IDs inválidos: ESP={esp_id}, Sensor={sensor_id}"
             self._log(f"[LOGIC] {msg}")
             self.mqtt.publish("guardian/system/log", msg)
             return {"success": False, "message": msg}
-        
-        # Check special UID commands
+
+        # UID especial para activar/desactivar el modo de reinicio bloqueado
         if uid == self.SPECIAL_UID:
-            board_has_pieces = any(tag is not None for tag in self.db.board_state.values())
-            if board_has_pieces:
-                self._log("[LOGIC] UID especial detectado: reiniciando juego")
-                self.mqtt.publish("guardian/system/log", "UID especial detectado: reiniciando juego")
-                self.reset_game()
-                return {"success": True, "message": "Juego reiniciado por UID especial"}
-            else:
-                self._log("[LOGIC] UID especial detectado: apagando juego")
-                self.game_state = "stopped"
+            if card is False:
+                if not self.special_reset_active:
+                    msg = "Tag de reinicio retirado pero el modo de reinicio no estaba activo"
+                    self._log(f"[LOGIC] {msg}")
+                    self.mqtt.publish("guardian/system/log", msg)
+                    return {"success": True, "message": msg}
+
+                self.special_reset_active = False
+                self.game_state = "running"
+                msg = "Tag de reinicio retirado: juego activo nuevamente"
+                self._log(f"[LOGIC] {msg}")
+                self.mqtt.publish("guardian/system/log", msg)
                 self._broadcast_board_state()
-                self.mqtt.publish("guardian/system/log", "Juego apagado por UID especial")
-                return {"success": True, "message": "Juego apagado por UID especial"}
+                self._print_board()
+                return {"success": True, "message": msg, "reset_released": True}
+
+            if not self.special_reset_active:
+                self.special_reset_active = True
+                self.db.reset_board()
+                self._prepare_new_puzzle()
+                self.game_state = "resetting"
+                msg = "Tag de reinicio detectado: juego reiniciado y bloqueado hasta retirar el tag"
+                self._log(f"[LOGIC] {msg}")
+                self.mqtt.publish("guardian/system/log", msg)
+                self._broadcast_board_state()
+                self._print_board()
+                return {"success": True, "message": msg, "reset_locked": True}
+
+            msg = "Tag de reinicio detectado pero el modo ya está activo"
+            self._log(f"[LOGIC] {msg}")
+            return {"success": True, "message": msg, "reset_locked": True}
+
+        # Si el modo de reinicio especial está activo, ignorar colocaciones de otros tags
+        if self.special_reset_active:
+            if card is False:
+                current_tag = self.db.board_state.get((sensor_id, esp_id))
+                if current_tag is None:
+                    msg = f"Celda ({sensor_id}, {esp_id}) ya está vacía"
+                    self._log(f"[LOGIC] {msg}")
+                    self.mqtt.publish("guardian/system/log", msg)
+                    return {"success": False, "message": msg}
+
+                removed_uid = current_tag
+                self.db.remove_tag(sensor_id, esp_id)
+                msg = f"Tag removido: {removed_uid} de ({sensor_id}, {esp_id})"
+                if removed_uid != uid:
+                    msg = f"Tag removido de ({sensor_id}, {esp_id}) pero UID esperado {uid}, encontrado {removed_uid}"
+                self._log(f"[LOGIC] {msg}")
+                self.mqtt.publish("guardian/system/log", msg)
+                self._broadcast_board_state()
+                self._print_board()
+                self._check_win_condition()
+                return {"success": True, "message": msg, "removed": True, "removed_uid": removed_uid}
+
+            msg = "Modo de reinicio activo: ignorando lecturas de tarjetas normales"
+            self._log(f"[LOGIC] {msg}")
+            return {"success": True, "message": msg, "ignored": True}
+
+        # Si el sensor indica que la tarjeta fue retirada, liberar la celda
+        if card is False:
+            current_tag = self.db.board_state.get((sensor_id, esp_id))
+            if current_tag is None:
+                msg = f"Celda ({sensor_id}, {esp_id}) ya está vacía"
+                self._log(f"[LOGIC] {msg}")
+                self.mqtt.publish("guardian/system/log", msg)
+                return {"success": False, "message": msg}
+
+            removed_uid = current_tag
+            self.db.remove_tag(sensor_id, esp_id)
+            msg = f"Tag removido: {removed_uid} de ({sensor_id}, {esp_id})"
+            if removed_uid != uid:
+                msg = f"Tag removido de ({sensor_id}, {esp_id}) pero UID esperado {uid}, encontrado {removed_uid}"
+            self._log(f"[LOGIC] {msg}")
+            self.mqtt.publish("guardian/system/log", msg)
+            self._broadcast_board_state()
+            self._print_board()
+            self._check_win_condition()
+            return {"success": True, "message": msg, "removed": True, "removed_uid": removed_uid}
 
         # Verificar que el tag esté registrado
         tag_info = self.db.rfid_tags.get(uid)
@@ -479,6 +624,12 @@ class GameLogic:
             self._log(f"[LOGIC] {msg}")
             self.mqtt.publish("guardian/system/log", msg)
             return {"success": False, "message": msg}
+
+        current_tag = self.db.board_state.get((sensor_id, esp_id))
+        if current_tag == uid:
+            msg = f"Tag ya presente en la misma posición: {uid} en ({sensor_id}, {esp_id})"
+            self._log(f"[LOGIC] {msg}")
+            return {"success": True, "message": msg, "no_change": True}
         
         # Intentar colocar/mover el tag
         result = self.db.place_tag(uid, row=sensor_id, col=esp_id)
@@ -576,7 +727,7 @@ class GameLogic:
         print("ROJ=Rojo, AZU=Azul, VER=Verde, AMA=Amarillo, BLA=Blanco")
         print("ING=Inglés, SUE=Sueco, DAN=Danés, NOR=Noruego, ALE=Alemán")
         print("PER=Perro, GAT=Gato, PAJ=Pájaro, PEZ=Pez, CAB=Caballo")
-        print("TE=Té, CAF=Café, LEC=Leche, CER=Cerveza, AGU=Agua")
+        print("TE=Té, CAF=Café, LEC=Leche, JUG=Jugo, AGU=Agua")
         print("CHO=chocolate, COO=galletas, PAL=paleta, CAN=caramelos, MAR=malvaviscos")
         
         # Pistas
@@ -618,6 +769,7 @@ class GameLogic:
         payload = {
             "type": "board_update",
             "game_state": self.game_state,
+            "special_reset_active": self.special_reset_active,
             "board": self._serialize_board_for_client(board_state),
             "clues": clues,
             "last_tag": self.last_tag,
@@ -700,6 +852,7 @@ class GameLogic:
         board_state = self.db.get_board_state()
         return {
             "game_state": self.game_state,
+            "special_reset_active": self.special_reset_active,
             "board": self._serialize_board_for_client(board_state),
             "clues": self._evaluate_clues(board_state),
             "last_tag": self.last_tag,
