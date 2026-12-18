@@ -180,8 +180,6 @@ class App:
 
             if isinstance(esp_id, str) and esp_id.isdigit():
                 esp_id = int(esp_id)
-            if isinstance(esp_id, int):
-                self.mark_esp_connected(esp_id)
             if isinstance(sensor_id, str) and sensor_id.isdigit():
                 sensor_id = int(sensor_id)
 
